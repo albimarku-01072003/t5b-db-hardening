@@ -42,7 +42,7 @@ switch ($Step) {
 
     "DeployAndAudit" {
         New-Item -ItemType Directory -Force -Path "results" | Out-Null
-        kubectl -n db-baseline scale deploy postgres mysql --replicas=0 --ignore-not-found | Out-Null
+        kubectl apply -f manifests/default/ | Out-Null; kubectl -n db-baseline scale deploy postgres mysql --replicas=1 | Out-Null
         kubectl apply -f manifests/hardened/00-namespace.yaml | Out-Null
 
         kubectl -n db-hardened get secret db-tls-certs db-credentials >$null 2>&1
@@ -109,3 +109,4 @@ switch ($Step) {
         exit 0
     }
 }
+
