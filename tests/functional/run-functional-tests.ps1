@@ -36,7 +36,8 @@ $podYaml | kubectl apply -f - | Out-Null
 kubectl -n $Namespace wait --for=condition=Ready pod/func-test-runner --timeout=120s | Out-Null
 
 kubectl -n $Namespace exec func-test-runner -- pip install --quiet --disable-pip-version-check --root-user-action=ignore psycopg2-binary==2.9.9 pymysql==1.1.1 cryptography==43.0.1 | Out-Null
-$jsonOut = (Get-Content -Raw "tests/functional/functional_suite.py" | kubectl -n $Namespace exec -i func-test-runner -- python3 -) -join "`n"
+$pyCode = (Get-Content -Raw "tests/functional/functional_suite.py") -replace "`r", ""
+$jsonOut = ($pyCode | kubectl -n $Namespace exec -i func-test-runner -- python3 -) -join "`n"
 
 $outFile = "results/functional_${Namespace}${Suffix}.json"
 $jsonOut | Set-Content -Path $outFile -Encoding Ascii
