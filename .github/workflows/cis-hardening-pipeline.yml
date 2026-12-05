@@ -1,12 +1,13 @@
-name: T5-B CIS Database Hardening & Verification Pipeline
+name: T5-B CIS Database Hardening and Verification Pipeline
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       run_full_benchmarks:
-        description: "Run 5x20s pgbench & sysbench workloads during CI?"
+        description: "Run 5x20s pgbench and sysbench workloads during CI?"
         required: false
         default: "false"
 
@@ -19,28 +20,34 @@ jobs:
 
       - name: Verify Local 3-Node K3s Cluster Health
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step VerifyCluster
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step VerifyCluster
 
-      - name: Deploy CIS-Hardened Stack & Run 24-Check Audit
+      - name: Deploy CIS-Hardened Stack and Run 24-Check Audit
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step DeployAndAudit
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step DeployAndAudit
 
       - name: Enforce 100% CIS Compliance Gate (RQ3)
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step EnforceCisGate
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step EnforceCisGate
 
-      - name: Verify Plaintext Rejection & TLS Application CRUD/DDL (RQ1)
+      - name: Verify Plaintext Rejection and TLS Application CRUD/DDL (RQ1)
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step FunctionalGate
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step FunctionalGate
 
       - name: Optional Full 5x Performance Benchmarks (RQ2)
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_full_benchmarks == 'true'
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_full_benchmarks == 'true' }}
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step OptionalBenchmarks
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step OptionalBenchmarks
 
       - name: Generate Statistical Summary Table
         shell: cmd
-        run: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ".\ciun-ci-step.ps1" -Step SummaryTable
+        run: |
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step SummaryTable
 
       - name: Upload Empirical Replication Artifacts
         uses: actions/upload-artifact@v4
