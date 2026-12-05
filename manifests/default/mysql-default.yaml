@@ -1,4 +1,3 @@
-@"
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -53,4 +52,3 @@ spec:
   ports:
     - port: 3306
       targetPort: 3306
-"@ | Out-File -FilePath "manifests/default/mysql-default.yaml" -Encoding utf8

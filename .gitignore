@@ -1,0 +1,6 @@
+﻿*.kubeconfig
+k3s.yaml
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
