@@ -1,0 +1,27 @@
+{
+  "require_tls": false,
+  "databases": {
+    "PostgreSQL": {
+      "passed": true,
+      "steps": {
+        "connect_auth": "PASS",
+        "tls_check": "PASS",
+        "ddl_create_index": "PASS",
+        "crud_and_rollback": "PASS",
+        "ddl_cleanup": "PASS"
+      },
+      "tls_active": false
+    },
+    "MySQL": {
+      "passed": true,
+      "steps": {
+        "connect_auth": "PASS",
+        "tls_check": "PASS",
+        "ddl_create_index": "PASS",
+        "crud_and_rollback": "PASS",
+        "ddl_cleanup": "PASS"
+      },
+      "tls_active": false
+    }
+  }
+}

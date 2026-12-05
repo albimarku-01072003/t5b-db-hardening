@@ -4,3 +4,6 @@ k3s.yaml
 __pycache__/
 *.pyc
 .DS_Store
+
+*.zip
+*.docx

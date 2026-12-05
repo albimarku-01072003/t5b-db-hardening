@@ -1,0 +1,175 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-hardened-config
+  namespace: db-hardened
+data:
+  99-cis-hardening.cnf: |
+    [mysqld]
+    ssl_ca = /tls/cacert.pem
+    ssl_cert = /tls/server-cert.pem
+    ssl_key = /tls/server-key.pem
+    require_secure_transport = ON
+    tls_version = TLSv1.2,TLSv1.3
+    local_infile = OFF
+    secure_file_priv = NULL
+    slow_query_log = ON
+    slow_query_log_file = /var/lib/mysql/slow.log
+    long_query_time = 2
+    log_slow_admin_statements = ON
+    log_error_verbosity = 2
+    wait_timeout = 300
+    interactive_timeout = 300
+    sql_mode = STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: db-hardened
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+        tier: database
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker2
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      initContainers:
+        - name: prepare-tls
+          image: mysql:8.4.3
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          command:
+            - sh
+            - -c
+            - |
+              cp /tls-src/cacert.pem /tls-src/server-cert.pem /tls-src/server-key.pem /tls/
+              chmod 0600 /tls/server-key.pem
+              chmod 0644 /tls/server-cert.pem /tls/cacert.pem
+          volumeMounts:
+            - name: tls-secret
+              mountPath: /tls-src
+              readOnly: true
+            - name: tls-ready
+              mountPath: /tls
+      containers:
+        - name: mysql
+          image: mysql:8.4.3
+          args:
+            - "--ssl-ca=/tls/cacert.pem"
+            - "--ssl-cert=/tls/server-cert.pem"
+            - "--ssl-key=/tls/server-key.pem"
+            - "--require-secure-transport=ON"
+            - "--tls-version=TLSv1.2,TLSv1.3"
+            - "--local-infile=OFF"
+            - "--secure-file-priv=NULL"
+            - "--slow-query-log=ON"
+            - "--slow-query-log-file=/var/lib/mysql/slow.log"
+            - "--long-query-time=2"
+            - "--log-slow-admin-statements=ON"
+            - "--log-error-verbosity=2"
+            - "--wait-timeout=300"
+            - "--interactive-timeout=300"
+            - "--sql-mode=STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION"
+          ports:
+            - containerPort: 3306
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "1500m"
+              memory: "1536Mi"
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: mysql-root-password
+            - name: MYSQL_DATABASE
+              value: "benchdb"
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: app-user
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: app-password
+          volumeMounts:
+            - name: mysqldata
+              mountPath: /var/lib/mysql
+            - name: mysqlrun
+              mountPath: /var/run/mysqld
+            - name: mysqltmp
+              mountPath: /tmp
+            - name: tls-ready
+              mountPath: /tls
+              readOnly: true
+            - name: mysql-cfg
+              mountPath: /etc/mysql/conf.d/99-cis-hardening.cnf
+              subPath: 99-cis-hardening.cnf
+              readOnly: true
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqladmin ping -h localhost -uroot
+            initialDelaySeconds: 15
+            periodSeconds: 5
+      volumes:
+        - name: mysqldata
+          emptyDir: {}
+        - name: mysqlrun
+          emptyDir: {}
+        - name: mysqltmp
+          emptyDir: {}
+        - name: tls-secret
+          secret:
+            secretName: db-tls-certs
+        - name: tls-ready
+          emptyDir: {}
+        - name: mysql-cfg
+          configMap:
+            name: mysql-hardened-config
+            defaultMode: 420
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-svc
+  namespace: db-hardened
+spec:
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      targetPort: 3306

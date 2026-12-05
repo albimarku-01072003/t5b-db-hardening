@@ -1,0 +1,17 @@
+{
+  "require_tls": false,
+  "databases": {
+    "PostgreSQL": {
+      "passed": false,
+      "steps": {},
+      "tls_active": false,
+      "error": "connection to server at \"postgres-svc\" (10.43.10.82), port 5432 failed: FATAL:  pg_hba.conf rejects connection for host \"10.42.0.21\", user \"benchuser\", database \"benchdb\", no encryption"
+    },
+    "MySQL": {
+      "passed": false,
+      "steps": {},
+      "tls_active": false,
+      "error": "(3159, 'Connections using insecure transport are prohibited while --require_secure_transport=ON.')"
+    }
+  }
+}
