@@ -17,8 +17,15 @@ if ($onUnix) {
         $env:KUBECONFIG = "$HOME/.kube/config"
     }
 } else {
-    foreach ($kc in @("$env:USERPROFILE\.kube\config", "C:\Users\bosko\.kube\config")) {
-        if (Test-Path $kc) { $env:KUBECONFIG = $kc; break }
+    $candidatePaths = @(
+        "$env:LOCALAPPDATA\Microsoft\WinGet\Links",
+        "C:\Program Files\Multipass\bin"
+    )
+    foreach ($p in $candidatePaths) {
+        if (Test-Path $p) { $env:PATH = "$p;$env:PATH" }
+    }
+    if (Test-Path "$env:USERPROFILE\.kube\config") {
+        $env:KUBECONFIG = "$env:USERPROFILE\.kube\config"
     }
 }
 
