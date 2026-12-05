@@ -5,7 +5,7 @@
       "passed": false,
       "steps": {},
       "tls_active": false,
-      "error": "connection to server at \"postgres-svc\" (10.43.10.82), port 5432 failed: FATAL:  pg_hba.conf rejects connection for host \"10.42.0.21\", user \"benchuser\", database \"benchdb\", no encryption"
+      "error": "connection to server at \"postgres-svc\" (10.43.10.82), port 5432 failed: FATAL:  pg_hba.conf rejects connection for host \"10.42.0.27\", user \"benchuser\", database \"benchdb\", no encryption"
     },
     "MySQL": {
       "passed": false,
