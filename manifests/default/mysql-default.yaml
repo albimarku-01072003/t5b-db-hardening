@@ -1,0 +1,56 @@
+@"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: db-baseline
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker2
+      containers:
+        - name: mysql
+          image: mysql:8.4.3
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: "SynthRootPass_2026!"
+            - name: MYSQL_DATABASE
+              value: "benchdb"
+            - name: MYSQL_USER
+              value: "benchuser"
+            - name: MYSQL_PASSWORD
+              value: "SynthLabPass_2026!"
+          volumeMounts:
+            - name: mysqldata
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            exec:
+              command: ["mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pSynthRootPass_2026!"]
+            initialDelaySeconds: 15
+            periodSeconds: 5
+      volumes:
+        - name: mysqldata
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql-svc
+  namespace: db-baseline
+spec:
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      targetPort: 3306
+"@ | Out-File -FilePath "manifests/default/mysql-default.yaml" -Encoding utf8
