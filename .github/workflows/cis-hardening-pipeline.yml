@@ -13,41 +13,42 @@ on:
 
 jobs:
   cis-compliance-and-functional-gate:
-    runs-on: self-hosted
+    runs-on: [self-hosted, Linux, isolated-vm]
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Verify Local 3-Node K3s Cluster Health
-        shell: cmd
+      - name: Verify Isolated Runner Sandbox and K3s Cluster Health
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step VerifyCluster
+          echo "Executing inside isolated VM: $(hostname) as $(id)"
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step VerifyCluster
 
       - name: Deploy CIS-Hardened Stack and Run 24-Check Audit
-        shell: cmd
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step DeployAndAudit
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step DeployAndAudit
 
       - name: Enforce 100% CIS Compliance Gate (RQ3)
-        shell: cmd
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step EnforceCisGate
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step EnforceCisGate
 
       - name: Verify Plaintext Rejection and TLS Application CRUD/DDL (RQ1)
-        shell: cmd
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step FunctionalGate
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step FunctionalGate
 
       - name: Optional Full 5x Performance Benchmarks (RQ2)
         if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_full_benchmarks == 'true' }}
-        shell: cmd
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step OptionalBenchmarks
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step OptionalBenchmarks
 
       - name: Generate Statistical Summary Table
-        shell: cmd
+        shell: bash
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "./ci/run-ci-step.ps1" -Step SummaryTable
+          pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step SummaryTable
 
       - name: Upload Empirical Replication Artifacts
         uses: actions/upload-artifact@v4
