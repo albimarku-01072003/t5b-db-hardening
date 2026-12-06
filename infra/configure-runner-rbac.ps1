@@ -14,7 +14,7 @@ if (-not $caB64) {
 $saToken = (kubectl -n db-hardened create token ci-runner-sa --duration=8760h).Trim()
 
 $scopedKube = @"
-apiVersion: v2
+apiVersion: v1
 kind: Config
 clusters:
 - name: k3s-t5b
