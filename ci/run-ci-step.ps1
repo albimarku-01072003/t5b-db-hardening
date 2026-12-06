@@ -32,9 +32,9 @@ if ($onUnix) {
 switch ($Step) {
     "VerifyCluster" {
         Write-Host "Runner Host: $(hostname) | User: $(whoami) | KUBECONFIG=$env:KUBECONFIG" -ForegroundColor Cyan
-        kubectl get nodes -o wide
+        kubectl -n db-hardened get deploy,pods -o wide
         if ($LASTEXITCODE -ne 0) {
-            Write-Error "kubectl failed to connect to the K3s cluster."
+            Write-Error "kubectl failed to connect to namespace db-hardened using scoped ServiceAccount."
             exit 1
         }
         exit 0
@@ -42,9 +42,9 @@ switch ($Step) {
 
     "DeployAndAudit" {
         New-Item -ItemType Directory -Force -Path "results" | Out-Null
-        kubectl apply -f manifests/default/ | Out-Null
+        kubectl -n db-baseline apply -f manifests/default/mysql-default.yaml | Out-Null
+        kubectl -n db-baseline apply -f manifests/default/postgres-default.yaml | Out-Null
         kubectl -n db-baseline scale deploy postgres mysql --replicas=1 | Out-Null
-        kubectl apply -f manifests/hardened/00-namespace.yaml | Out-Null
 
         kubectl -n db-hardened get secret db-tls-certs db-credentials >$null 2>&1
         if ($LASTEXITCODE -ne 0) {
@@ -53,7 +53,9 @@ switch ($Step) {
             if ($LASTEXITCODE -ne 0) { exit 1 }
         }
 
-        kubectl apply -f manifests/hardened/
+        kubectl -n db-hardened apply -f manifests/hardened/01-networkpolicy.yaml
+        kubectl -n db-hardened apply -f manifests/hardened/postgres-hardened.yaml
+        kubectl -n db-hardened apply -f manifests/hardened/mysql-hardened.yaml
         kubectl -n db-hardened rollout status deployment/postgres --timeout=180s
         if ($LASTEXITCODE -ne 0) { exit 1 }
         kubectl -n db-hardened rollout status deployment/mysql --timeout=180s
@@ -86,12 +88,12 @@ switch ($Step) {
 
         & $pwshCmd -NoProfile -NonInteractive -File "./tests/functional/run-functional-tests.ps1" -Namespace "db-hardened" -RequireTls -VerifyFull -Suffix "_tls"
         $tls = Get-Content -Raw "results/functional_db-hardened_tls.json" | ConvertFrom-Json
-        if (-not ($tls.databases.PostgreSQL.passed -and $tls.databases.MySQL.passed)) {
-            Write-Error "Functional regression: verified-TLS client failed CRUD/DDL or negative privilege checks!"
+        if (-not ($tls.databases.PostgreSQL.passed -and $tls.databases.MySQL.passed -and ($tls.networkpolicy_block_unlabelled -eq "PASS"))) {
+            Write-Error "Functional regression: verified-TLS client or NetworkPolicy negative check failed!"
             exit 1
         }
 
-        Write-Host "Functional Gate PASSED: Plaintext rejected, verify-full TLS verified & runtime DDL/OS-exec blocked." -ForegroundColor Green
+        Write-Host "Functional Gate PASSED: Plaintext rejected, verify-full TLS verified, runtime DDL/OS-exec & unlabelled pod blocked." -ForegroundColor Green
         exit 0
     }
 
