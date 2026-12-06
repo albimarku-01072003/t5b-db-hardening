@@ -6,17 +6,30 @@ on:
       - main
   workflow_dispatch:
     inputs:
-      run_full_benchmarks:
-        description: "Run 5x20s pgbench and sysbench workloads during CI?"
+      benchmark_mode:
+        description: "Benchmark workload mode (none | standard | ablation)"
         required: false
-        default: "false"
+        default: "none"
+        type: choice
+        options:
+          - none
+          - standard
+          - ablation
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t5b-cis-pipeline-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   cis-compliance-and-functional-gate:
     runs-on: [self-hosted, Linux, isolated-vm]
+    timeout-minutes: 45
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - name: Checkout Repository (SHA-pinned)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Verify Isolated Runner Sandbox and K3s Cluster Health
         shell: bash
@@ -34,24 +47,27 @@ jobs:
         run: |
           pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step EnforceCisGate
 
-      - name: Verify Plaintext Rejection and TLS Application CRUD/DDL (RQ1)
+      - name: Verify Plaintext Rejection, Verified TLS & Negative Privilege Tests (RQ1)
         shell: bash
         run: |
           pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step FunctionalGate
 
-      - name: Optional Full 5x Performance Benchmarks (RQ2)
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.run_full_benchmarks == 'true' }}
+      - name: Optional Performance or Ablation Benchmarks (RQ2)
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.benchmark_mode != 'none' }}
         shell: bash
+        env:
+          BENCHMARK_MODE: ${{ github.event.inputs.benchmark_mode }}
         run: |
           pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step OptionalBenchmarks
 
-      - name: Generate Statistical Summary Table
+      - name: Generate Statistical Summary Table & Checksums
         shell: bash
         run: |
           pwsh -NoProfile -NonInteractive -File "./ci/run-ci-step.ps1" -Step SummaryTable
 
       - name: Upload Empirical Replication Artifacts
-        uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: t5b-cis-hardening-results
           path: results/*

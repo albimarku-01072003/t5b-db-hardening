@@ -5,11 +5,12 @@ function Get-Stats([double[]]$vals) {
     $mean = ($vals | Measure-Object -Average).Average
     $sumSq = 0.0
     foreach ($v in $vals) { $sumSq += [math]::Pow(($v - $mean), 2) }
-    $sd = if ($n -gt 1) { [math]::Sqrt($sumSq / ($n - 1)) } else { 0.0 }
+    $var = if ($n -gt 1) { $sumSq / ($n - 1) } else { 0.0 }
+    $sd = [math]::Sqrt($var)
     $sorted = $vals | Sort-Object
     $mid = [int][math]::Floor($n / 2)
     $median = if ($n % 2 -eq 1) { $sorted[$mid] } else { ($sorted[$mid - 1] + $sorted[$mid]) / 2.0 }
-    return @{ Mean = $mean; SD = $sd; Median = $median }
+    return @{ Mean = $mean; SD = $sd; Var = $var; Median = $median }
 }
 
 $baseAudit = Import-Csv "results/cis_audit_db-baseline.csv"
@@ -39,20 +40,29 @@ foreach ($db in @("PostgreSQL", "MySQL")) {
         DBMS              = $db
         BaselineCIS       = ("{0}/{1} ({2:N1}%)" -f $bPass, $bTot, (($bPass/$bTot)*100))
         HardenedCIS       = ("{0}/{1} ({2:N1}%)" -f $hPass, $hTot, (($hPass/$hTot)*100))
-        BaseTPS_MeanSD    = ("{0:N2} +/- {1:N2}" -f $bTps.Mean, $bTps.SD)
-        HardTPS_MeanSD    = ("{0:N2} +/- {1:N2}" -f $hTps.Mean, $hTps.SD)
+        BaseTPS_MeanSD    = ("{0:N2} +/- {1:N2} (s2={2:N1})" -f $bTps.Mean, $bTps.SD, $bTps.Var)
+        HardTPS_MeanSD    = ("{0:N2} +/- {1:N2} (s2={2:N1})" -f $hTps.Mean, $hTps.SD, $hTps.Var)
         TPS_ChangePct     = ("{0:+0.00;-0.00;0.00}%" -f $tpsDelta)
-        BaseLatMs_MeanSD  = ("{0:N3} +/- {1:N3}" -f $bLat.Mean, $bLat.SD)
-        HardLatMs_MeanSD  = ("{0:N3} +/- {1:N3}" -f $hLat.Mean, $hLat.SD)
+        BaseLatMs_MeanSD  = ("{0:N3} +/- {1:N3} (s2={2:N3})" -f $bLat.Mean, $bLat.SD, $bLat.Var)
+        HardLatMs_MeanSD  = ("{0:N3} +/- {1:N3} (s2={2:N3})" -f $hLat.Mean, $hLat.SD, $hLat.Var)
         Lat_ChangePct     = ("{0:+0.00;-0.00;0.00}%" -f $latDelta)
         AuxMetric         = if ($db -eq "PostgreSQL") { "InitConnMs" } else { "P95LatMs" }
-        BaseAux_MeanSD    = ("{0:N3} +/- {1:N3}" -f $bAux.Mean, $bAux.SD)
-        HardAux_MeanSD    = ("{0:N3} +/- {1:N3}" -f $hAux.Mean, $hAux.SD)
+        BaseAux_MeanSD    = ("{0:N3} +/- {1:N3} (s2={2:N3})" -f $bAux.Mean, $bAux.SD, $bAux.Var)
+        HardAux_MeanSD    = ("{0:N3} +/- {1:N3} (s2={2:N3})" -f $hAux.Mean, $hAux.SD, $hAux.Var)
         Aux_ChangePct     = ("{0:+0.00;-0.00;0.00}%" -f $auxDelta)
     }
 }
 
 $summary | Export-Csv -Path "results/summary_metrics.csv" -NoTypeInformation -Encoding Ascii
+
+# Generate SHA-256 manifest of all CSV/JSON artifacts in results/
+$hashLines = @()
+Get-ChildItem -Path "results" -File | Where-Object { $_.Name -ne "SHA256SUMS.txt" } | Sort-Object Name | ForEach-Object {
+    $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLower()
+    $hashLines += "$h  results/$($_.Name)"
+}
+$hashLines | Set-Content -Path "results/SHA256SUMS.txt" -Encoding Ascii
+
 Write-Host "`n=== T5-B Empirical Summary (Baseline vs. CIS-Hardened) ===" -ForegroundColor Cyan
-$summary | Format-Table DBMS, BaselineCIS, HardenedCIS, BaseTPS_MeanSD, HardTPS_MeanSD, TPS_ChangePct, Lat_ChangePct, AuxMetric, Aux_ChangePct -AutoSize
-Write-Host "Saved aggregated summary to results/summary_metrics.csv`n" -ForegroundColor Green
+$summary | Format-Table DBMS, BaselineCIS, HardenedCIS, BaseTPS_MeanSD, HardTPS_MeanSD, TPS_ChangePct, AuxMetric, Aux_ChangePct -AutoSize
+Write-Host "Saved aggregated summary to results/summary_metrics.csv and checksums to results/SHA256SUMS.txt`n" -ForegroundColor Green

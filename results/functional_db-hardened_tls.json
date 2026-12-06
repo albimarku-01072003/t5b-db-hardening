@@ -1,5 +1,6 @@
 {
   "require_tls": true,
+  "verify_full": true,
   "databases": {
     "PostgreSQL": {
       "passed": true,
@@ -10,7 +11,11 @@
         "crud_and_rollback": "PASS",
         "ddl_cleanup": "PASS"
       },
-      "tls_active": true
+      "tls_active": true,
+      "negative_tests": {
+        "block_copy_program": "PASS",
+        "block_runtime_ddl": "PASS"
+      }
     },
     "MySQL": {
       "passed": true,
@@ -21,7 +26,10 @@
         "crud_and_rollback": "PASS",
         "ddl_cleanup": "PASS"
       },
-      "tls_active": true
+      "tls_active": true,
+      "negative_tests": {
+        "block_runtime_ddl": "PASS"
+      }
     }
   }
 }

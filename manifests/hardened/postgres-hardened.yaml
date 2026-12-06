@@ -4,13 +4,36 @@ metadata:
   name: postgres-init-scripts
   namespace: db-hardened
 data:
-  01-roles.sql: |
-    CREATE ROLE benchuser WITH LOGIN PASSWORD 'SynthLabPass_2026!' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
-    GRANT CONNECT, TEMPORARY ON DATABASE benchdb TO benchuser;
-    GRANT USAGE, CREATE ON SCHEMA public TO benchuser;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO benchuser;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO benchuser;
+  01-roles.sh: |
+    #!/bin/sh
+    set -eu
+    MIGRATOR_PASS=$(cat /creds/migrator-password)
+    APP_PASS=$(cat /creds/app-password)
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+      DO \$\$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'db_migrator') THEN
+          EXECUTE format('CREATE ROLE db_migrator WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', '${MIGRATOR_PASS}');
+        END IF;
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'benchuser') THEN
+          EXECUTE format('CREATE ROLE benchuser WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION', '${APP_PASS}');
+        END IF;
+      END
+      \$\$;
+      GRANT CONNECT, TEMPORARY ON DATABASE benchdb TO db_migrator, benchuser;
+      GRANT USAGE, CREATE ON SCHEMA public TO db_migrator;
+      GRANT USAGE ON SCHEMA public TO benchuser;
+      REVOKE CREATE ON SCHEMA public FROM benchuser, PUBLIC;
+      ALTER DEFAULT PRIVILEGES FOR ROLE db_migrator IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO benchuser;
+      ALTER DEFAULT PRIVILEGES FOR ROLE db_migrator IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO benchuser;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO benchuser;
+      GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO benchuser;
+    EOSQL
   02-hba.sh: |
+    #!/bin/sh
+    set -eu
     cat > "$PGDATA/pg_hba.conf" <<'EOF'
     local   all             all                                     scram-sha-256
     host    all             all             127.0.0.1/32            scram-sha-256
@@ -39,11 +62,14 @@ spec:
     spec:
       nodeSelector:
         kubernetes.io/hostname: k3s-worker1
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: prepare-tls
           image: postgres:16.4
@@ -51,6 +77,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 999
             runAsGroup: 999
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -97,6 +124,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 999
             runAsGroup: 999
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -127,12 +155,22 @@ spec:
               mountPath: /var/lib/postgresql/data
             - name: pgrun
               mountPath: /var/run/postgresql
+            - name: pgtmp
+              mountPath: /tmp
             - name: tls-ready
               mountPath: /tls
+              readOnly: true
+            - name: creds-secret
+              mountPath: /creds
               readOnly: true
             - name: init-scripts
               mountPath: /docker-entrypoint-initdb.d
               readOnly: true
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "pgadmin", "-d", "benchdb"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
           readinessProbe:
             exec:
               command: ["pg_isready", "-U", "pgadmin", "-d", "benchdb"]
@@ -143,15 +181,20 @@ spec:
           emptyDir: {}
         - name: pgrun
           emptyDir: {}
+        - name: pgtmp
+          emptyDir: {}
         - name: tls-secret
           secret:
             secretName: db-tls-certs
+        - name: creds-secret
+          secret:
+            secretName: db-credentials
         - name: tls-ready
           emptyDir: {}
         - name: init-scripts
           configMap:
             name: postgres-init-scripts
-            defaultMode: 420
+            defaultMode: 493
 ---
 apiVersion: v1
 kind: Service

@@ -1,14 +1,29 @@
 param(
     [string]$Namespace = "db-baseline",
     [switch]$RequireTls,
+    [switch]$VerifyFull,
     [string]$Suffix = ""
 )
 
 $ErrorActionPreference = "Continue"
 $tlsVal = if ($RequireTls) { "true" } else { "false" }
-Write-Host "`nRunning Functional Test Suite in namespace: $Namespace (RequireTLS=$tlsVal) ..." -ForegroundColor Cyan
+$verVal = if ($VerifyFull) { "true" } else { "false" }
+Write-Host "`nRunning Functional Test Suite in namespace: $Namespace (RequireTLS=$tlsVal, VerifyFull=$verVal) ..." -ForegroundColor Cyan
 
 kubectl -n $Namespace delete pod func-test-runner --ignore-not-found | Out-Null
+
+$volSpec = if ($RequireTls) {
+@"
+      volumeMounts:
+        - name: tls-certs
+          mountPath: /tls
+          readOnly: true
+  volumes:
+    - name: tls-certs
+      secret:
+        secretName: db-tls-certs
+"@
+} else { "" }
 
 $podYaml = @"
 apiVersion: v1
@@ -29,7 +44,10 @@ spec:
       env:
         - name: REQUIRE_TLS
           value: "$tlsVal"
+        - name: VERIFY_FULL
+          value: "$verVal"
       command: ["sh", "-c", "sleep 600"]
+$volSpec
 "@
 
 $podYaml | kubectl apply -f - | Out-Null
@@ -44,6 +62,20 @@ $jsonOut | Set-Content -Path $outFile -Encoding Ascii
 Write-Host $jsonOut
 
 kubectl -n $Namespace delete pod func-test-runner --ignore-not-found | Out-Null
+
+# Negative NetworkPolicy check when running VerifyFull on db-hardened
+if ($VerifyFull -and ($Namespace -eq "db-hardened")) {
+    Write-Host "Running Negative NetworkPolicy Isolation Test (Unlabelled Pod -> TCP 5432/3306)..." -ForegroundColor Cyan
+    kubectl -n $Namespace delete pod netpol-probe --ignore-not-found | Out-Null
+    kubectl -n $Namespace run netpol-probe --image=busybox:1.36 --restart=Never --overrides='{"spec":{"nodeSelector":{"kubernetes.io/hostname":"k3s-master"}}}' -- sh -c "sleep 60" | Out-Null
+    kubectl -n $Namespace wait --for=condition=Ready pod/netpol-probe --timeout=60s | Out-Null
+    $pgBlocked = $false
+    kubectl -n $Namespace exec netpol-probe -- nc -z -w 3 postgres-svc 5432 >$null 2>&1
+    if ($LASTEXITCODE -ne 0) { $pgBlocked = $true }
+    kubectl -n $Namespace delete pod netpol-probe --ignore-not-found | Out-Null
+    Write-Host "NetworkPolicy unlabelled pod blocked: $pgBlocked" -ForegroundColor Yellow
+}
+
 Write-Host "Saved functional test results to $outFile`n" -ForegroundColor Green
 $global:LASTEXITCODE = 0
 exit 0

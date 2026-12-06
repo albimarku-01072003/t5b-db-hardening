@@ -42,7 +42,8 @@ switch ($Step) {
 
     "DeployAndAudit" {
         New-Item -ItemType Directory -Force -Path "results" | Out-Null
-        kubectl apply -f manifests/default/ | Out-Null; kubectl -n db-baseline scale deploy postgres mysql --replicas=1 | Out-Null
+        kubectl apply -f manifests/default/ | Out-Null
+        kubectl -n db-baseline scale deploy postgres mysql --replicas=1 | Out-Null
         kubectl apply -f manifests/hardened/00-namespace.yaml | Out-Null
 
         kubectl -n db-hardened get secret db-tls-certs db-credentials >$null 2>&1
@@ -58,11 +59,8 @@ switch ($Step) {
         kubectl -n db-hardened rollout status deployment/mysql --timeout=180s
         if ($LASTEXITCODE -ne 0) { exit 1 }
 
-        & "./audit/run-cis-audit.ps1" -Namespace "db-hardened" -PgAdminUser "pgadmin" -PgAdminPass 'SynthPgAdmin_2026!' -AppUser "benchuser"
-        if (-not (Test-Path "results/cis_audit_db-hardened.csv")) {
-            Write-Error "Audit CSV results/cis_audit_db-hardened.csv was not generated."
-            exit 1
-        }
+        & "./audit/run-cis-audit.ps1" -Namespace "db-hardened" -FailOnHigh
+        if ($LASTEXITCODE -ne 0) { exit 1 }
         exit 0
     }
 
@@ -74,7 +72,7 @@ switch ($Step) {
             $failed | Format-Table -AutoSize
             exit 1
         }
-        Write-Host "CIS Gate PASSED: $($audit.Count)/$($audit.Count) (100.0%) CIS controls compliant." -ForegroundColor Green
+        Write-Host "CIS Gate PASSED: $($audit.Count)/$($audit.Count) (100.0%) selected CIS controls compliant." -ForegroundColor Green
         exit 0
     }
 
@@ -86,19 +84,24 @@ switch ($Step) {
             exit 1
         }
 
-        & $pwshCmd -NoProfile -NonInteractive -File "./tests/functional/run-functional-tests.ps1" -Namespace "db-hardened" -RequireTls -Suffix "_tls"
+        & $pwshCmd -NoProfile -NonInteractive -File "./tests/functional/run-functional-tests.ps1" -Namespace "db-hardened" -RequireTls -VerifyFull -Suffix "_tls"
         $tls = Get-Content -Raw "results/functional_db-hardened_tls.json" | ConvertFrom-Json
         if (-not ($tls.databases.PostgreSQL.passed -and $tls.databases.MySQL.passed)) {
-            Write-Error "Functional regression: TLS-enabled client failed CRUD/DDL checks!"
+            Write-Error "Functional regression: verified-TLS client failed CRUD/DDL or negative privilege checks!"
             exit 1
         }
 
-        Write-Host "Functional Gate PASSED: Plaintext rejected & TLS CRUD/DDL verified 100% on PostgreSQL and MySQL." -ForegroundColor Green
+        Write-Host "Functional Gate PASSED: Plaintext rejected, verify-full TLS verified & runtime DDL/OS-exec blocked." -ForegroundColor Green
         exit 0
     }
 
     "OptionalBenchmarks" {
-        & $pwshCmd -NoProfile -NonInteractive -File "./tests/performance/run-benchmarks.ps1" -Namespace "db-hardened" -Runs 5 -DurationSec 20 -RequireTls
+        $mode = if ($env:BENCHMARK_MODE) { $env:BENCHMARK_MODE } else { "standard" }
+        if ($mode -eq "ablation") {
+            & $pwshCmd -NoProfile -NonInteractive -File "./tests/performance/run-ablation.ps1"
+        } else {
+            & $pwshCmd -NoProfile -NonInteractive -File "./tests/performance/run-benchmarks.ps1" -Namespace "db-hardened" -Runs 5 -DurationSec 20 -RequireTls
+        }
         exit $LASTEXITCODE
     }
 
@@ -109,4 +112,3 @@ switch ($Step) {
         exit 0
     }
 }
-

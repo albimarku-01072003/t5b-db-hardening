@@ -21,6 +21,19 @@ data:
     wait_timeout = 300
     interactive_timeout = 300
     sql_mode = STRICT_ALL_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION
+  01-least-priv.sh: |
+    #!/bin/sh
+    set -eu
+    MIGRATOR_PASS=$(cat /creds/migrator-password)
+    APP_PASS=$(cat /creds/app-password)
+    MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot <<-EOSQL
+      CREATE USER IF NOT EXISTS 'db_migrator'@'%' IDENTIFIED BY '${MIGRATOR_PASS}';
+      GRANT ALL PRIVILEGES ON benchdb.* TO 'db_migrator'@'%';
+      REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'benchuser'@'%';
+      ALTER USER 'benchuser'@'%' IDENTIFIED BY '${APP_PASS}';
+      GRANT SELECT, INSERT, UPDATE, DELETE ON benchdb.* TO 'benchuser'@'%';
+      FLUSH PRIVILEGES;
+    EOSQL
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -40,11 +53,14 @@ spec:
     spec:
       nodeSelector:
         kubernetes.io/hostname: k3s-worker2
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
         fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: prepare-tls
           image: mysql:8.4.3
@@ -52,6 +68,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 999
             runAsGroup: 999
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
@@ -94,6 +111,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 999
             runAsGroup: 999
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop:
@@ -133,10 +151,25 @@ spec:
             - name: tls-ready
               mountPath: /tls
               readOnly: true
+            - name: creds-secret
+              mountPath: /creds
+              readOnly: true
             - name: mysql-cfg
               mountPath: /etc/mysql/conf.d/99-cis-hardening.cnf
               subPath: 99-cis-hardening.cnf
               readOnly: true
+            - name: mysql-cfg
+              mountPath: /docker-entrypoint-initdb.d/01-least-priv.sh
+              subPath: 01-least-priv.sh
+              readOnly: true
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqladmin ping -h localhost -uroot
+            initialDelaySeconds: 25
+            periodSeconds: 10
           readinessProbe:
             exec:
               command:
@@ -155,12 +188,15 @@ spec:
         - name: tls-secret
           secret:
             secretName: db-tls-certs
+        - name: creds-secret
+          secret:
+            secretName: db-credentials
         - name: tls-ready
           emptyDir: {}
         - name: mysql-cfg
           configMap:
             name: mysql-hardened-config
-            defaultMode: 420
+            defaultMode: 493
 ---
 apiVersion: v1
 kind: Service
